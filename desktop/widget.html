@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>待办小组件</title>
+<!--
+  桌面小组件的界面。跟 index.html 是两套东西：
+  index.html 是浏览器里的大页面，这个是塞进 Electron 窗口的小卡片。
+  区别只有三点：窗口小、无边框（所以背景透明、圆角靠自己画）、能拖动。
+-->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    background: transparent;          /* 关键一：窗口背景透明 */
+    overflow: hidden;
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .widget {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    border-radius: 18px;              /* 关键二：圆角自己画 */
+    background: rgba(250, 251, 254, 0.93);
+    backdrop-filter: blur(30px) saturate(180%);
+    box-shadow:
+      0 18px 50px rgba(18, 25, 45, 0.22),
+      0 0 0 1px rgba(18, 25, 45, 0.06);
+    overflow: hidden;
+  }
+
+  /* ---------- 顶栏：整条都能拖动窗口 ---------- */
+  header {
+    -webkit-app-region: drag;         /* 关键三：按住这里拖窗口 */
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 13px 13px 9px;
+    flex: none;
+  }
+  .brand { font-size: 13px; font-weight: 600; color: #262c3a; letter-spacing: .2px; }
+  .count { font-size: 11px; color: #9aa3b3; }
+  .spacer { flex: 1; }
+  .actions { display: flex; gap: 2px; -webkit-app-region: no-drag; }  /* 按钮要能点，不能当拖动条 */
+  .actions button {
+    width: 22px; height: 22px;
+    display: grid; place-items: center;
+    border: 0; border-radius: 7px;
+    background: transparent;
+    color: #a2aaba;
+    font-size: 12px; line-height: 1;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .actions button:hover { background: rgba(20, 28, 50, .07); color: #262c3a; }
+  .actions button.pinned { color: #4c8bf5; background: rgba(76, 139, 245, .12); }
+  .actions button.close:hover { background: rgba(235, 87, 87, .12); color: #e2534e; }
+
+  /* ---------- 列表 ---------- */
+  ul {
+    list-style: none;
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 7px;
+  }
+  ul::-webkit-scrollbar { width: 4px; }
+  ul::-webkit-scrollbar-thumb { background: rgba(20, 28, 50, .12); border-radius: 2px; }
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 7px;
+    border-radius: 9px;
+    transition: opacity .28s ease, transform .28s ease, background .15s;
+  }
+  li:hover { background: rgba(20, 28, 50, .035); }
+  li.gone { opacity: 0; transform: translateX(12px); }
+
+  .box {
+    flex: none;
+    width: 16px; height: 16px;
+    margin-top: 1px;
+    border: 1.6px solid #cbd2de;
+    border-radius: 5px;
+    cursor: pointer;
+    display: grid; place-items: center;
+    transition: .15s;
+  }
+  .box:hover { border-color: #4c8bf5; }
+  .box svg { opacity: 0; transition: .15s; }
+  li.done .box { background: #4c8bf5; border-color: #4c8bf5; }
+  li.done .box svg { opacity: 1; }
+
+  .txt {
+    flex: 1;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #38404f;
+    word-break: break-word;
+  }
+  li.done .txt { color: #a8b0bf; text-decoration: line-through; }
+
+  /* ---------- 空状态 ---------- */
+  .empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    color: #a8b0bf;
+    font-size: 12.5px;
+  }
+  .empty .hint { font-size: 11px; color: #bcc3cf; }
+
+  /* ---------- 输入区 ---------- */
+  form {
+    flex: none;
+    display: flex;
+    gap: 6px;
+    padding: 8px 10px 11px;
+    border-top: 1px solid rgba(20, 28, 50, .06);
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    font-family: inherit;
+    color: #262c3a;
+    background: rgba(20, 28, 50, .045);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    outline: none;
+    transition: .15s;
+  }
+  input:focus {
+    background: #fff;
+    border-color: rgba(76, 139, 245, .5);
+    box-shadow: 0 0 0 3px rgba(76, 139, 245, .1);
+  }
+  input::placeholder { color: #b3bac7; }
+  form button {
+    flex: none;
+    width: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: #4c8bf5;
+    color: #fff;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    transition: .15s;
+  }
+  form button:hover { filter: brightness(1.08); }
+  form button:active { transform: scale(.94); }
+</style>
+</head>
+<body>
+<div class="widget">
+  <header>
+    <span class="brand">今天</span>
+    <span class="count" id="count"></span>
+    <span class="spacer"></span>
+    <div class="actions">
+      <button id="pin" class="pinned" title="取消置顶">📌</button>
+      <button id="close" class="close" title="关闭">✕</button>
+    </div>
+  </header>
+
+  <ul id="list"></ul>
+  <div class="empty" id="empty" hidden>
+    <div id="empty-main">没有待办</div>
+    <div class="hint" id="empty-hint">在下面加一条吧</div>
+  </div>
+
+  <form id="add">
+    <input id="title" maxlength="100" placeholder="加一条…" autocomplete="off">
+    <button type="submit" title="添加">＋</button>
+  </form>
+</div>
+
+<script>
+// 注意：页面是 file:// 协议，调后端必须写完整地址（也所以后端要开 CORS）
+const API = 'http://localhost:3000';
+
+const $ = (s) => document.querySelector(s);
+const listEl = $('#list');
+const emptyEl = $('#empty');
+const emptyMain = $('#empty-main');
+const emptyHint = $('#empty-hint');
+const countEl = $('#count');
+const input = $('#title');
+
+const CHECK = '<svg width="10" height="10" viewBox="0 0 12 12"><path d="M2 6.2 4.8 9 10 3.4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// ---------------- 跟后端说话 ----------------
+
+async function load() {
+  try {
+    const res = await fetch(`${API}/todos`);
+    const { todos, doneCount } = await res.json();
+    render(todos, doneCount);
+  } catch {
+    listEl.replaceChildren();
+    emptyEl.hidden = false;
+    emptyMain.textContent = '连不上后端';
+    emptyHint.textContent = '看看终端里有没有报错';
+  }
+}
+
+async function refreshCount() {
+  try {
+    const res = await fetch(`${API}/todos`);
+    const { todos, doneCount } = await res.json();
+    setFooter(todos.length, doneCount);
+  } catch { /* 连不上就先不动 */ }
+}
+
+function setFooter(remaining, doneCount) {
+  countEl.textContent = doneCount > 0 ? `已完成 ${doneCount}` : '';
+  emptyEl.hidden = remaining > 0;
+  if (remaining === 0) {
+    emptyMain.textContent = doneCount > 0 ? '全做完了' : '没有待办';
+    emptyHint.textContent = doneCount > 0 ? '去歇会儿吧 ✨' : '在下面加一条吧';
+  }
+}
+
+// ---------------- 画界面 ----------------
+
+function render(todos, doneCount) {
+  listEl.replaceChildren();
+  for (const t of todos) listEl.appendChild(item(t));
+  setFooter(todos.length, doneCount);
+}
+
+function item(t) {
+  const li = document.createElement('li');
+
+  const box = document.createElement('div');
+  box.className = 'box';
+  box.innerHTML = CHECK;
+  box.title = '打勾';
+  box.onclick = () => complete(t, li);
+
+  const txt = document.createElement('div');
+  txt.className = 'txt';
+  txt.textContent = t.title;   // textContent，不是 innerHTML —— 防 XSS
+
+  li.append(box, txt);
+  return li;
+}
+
+// ---------------- 两个动作 ----------------
+
+async function complete(t, li) {
+  try {
+    const res = await fetch(`${API}/todos/${t.id}/done`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ done: true }),
+    });
+    if (!res.ok) return;
+  } catch {
+    return;
+  }
+
+  li.classList.add('done');                              // 先划掉
+  setTimeout(() => li.classList.add('gone'), 260);       // 再淡出
+  setTimeout(() => { li.remove(); refreshCount(); }, 540);
+}
+
+$('#add').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const title = input.value.trim();
+  if (!title) return;
+
+  try {
+    const res = await fetch(`${API}/todos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+    if (!res.ok) return;
+
+    const todo = await res.json();
+    listEl.prepend(item(todo));
+    emptyEl.hidden = true;
+    input.value = '';
+    input.focus();
+  } catch { /* 连不上就算了，下次再试 */ }
+});
+
+// ---------------- 窗口按钮（靠 preload 转给主进程）----------------
+
+$('#close').addEventListener('click', () => window.widget.close());
+
+$('#pin').addEventListener('click', async () => {
+  const pinned = await window.widget.togglePin();
+  $('#pin').classList.toggle('pinned', pinned);
+  $('#pin').title = pinned ? '取消置顶' : '置顶';
+});
+
+load();
+</script>
+</body>
+</html>
