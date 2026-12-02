@@ -1,17 +1,3 @@
-// ============================================================
-// run-window.js —— 打开待办窗口（自包含，不依赖任何外部技巧）
-// ============================================================
-//
-// 逻辑：
-//   1. 端口 3000 没人占 → 在这里把后端跑起来（同一个窗口里）
-//   2. 端口已经有人占 → 直接复用
-//   3. 后端就绪后，用 Edge/Chrome 的 --app 模式开一个无地址栏窗口
-//
-// 为什么后端跑在这个窗口里？
-// 因为"后台独立进程"这件事不可靠：Node 的 detached 在某些环境下会跟着
-// 父进程一起被杀，PowerShell 的 Start-Process 也可能被拦。
-// 跑在同一个窗口里最笨，但 100% 确定：窗口在 = 服务在。
-
 const path = require('node:path');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -59,7 +45,6 @@ async function openWindow() {
   console.log('');
   let ownBackend = false;
 
-  // ---------- 1. 后端 ----------
   if (await isPortOpen(PORT)) {
     console.log('  后端已经在跑，直接复用。');
   } else {
@@ -79,7 +64,6 @@ async function openWindow() {
     });
   }
 
-  // ---------- 2. 等它就绪 ----------
   let ready = false;
   for (let i = 0; i < 75; i++) {
     if (await isPortOpen(PORT)) { ready = true; break; }
@@ -94,7 +78,6 @@ async function openWindow() {
     process.exit(1);
   }
 
-  // ---------- 3. 开窗口 ----------
   await openWindow();
 
   console.log('');
@@ -106,7 +89,6 @@ async function openWindow() {
     console.log('  └─────────────────────────────────────────┘');
   } else {
     console.log('  后端在别处跑着，这个窗口 3 秒后自动关。');
-    // 让 .bat 的 timeout 接手，自己退出
     setTimeout(() => process.exit(0), 1500);
   }
 })();

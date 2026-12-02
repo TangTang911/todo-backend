@@ -1,26 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-# ============================================================
-# todo_py.py —— 待办事项后端（Python 版）
-# ============================================================
-#
-# 和 JS 版接口一模一样，可以对着看：
-#
-#   GET    /todos            看没完成的
-#   GET    /todos?all=1      看全部
-#   POST   /todos            新建
-#   PATCH  /todos/3/done     打勾 / 取消打勾
-#   DELETE /todos/3          真删除
-#
-# Python 有个好处：http.server 和 sqlite3 都是标准库自带的，
-# 所以这一版也是「零依赖」—— 不用 pip install 任何东西。
-#
-# 启动：python todo_py.py
-# 然后浏览器打开 http://localhost:3001
-#
-# 注意：为了不和你正在跑的 JS 版抢数据库文件，这一版用的是 todo_py.db。
-#      把 DB 改成 "todo.db" 就能直接读到 JS 版那份数据（格式是通用的）。
-
 import json
 import re
 import sqlite3
@@ -31,20 +8,13 @@ from urllib.parse import urlparse, parse_qs
 PORT = 3001
 DB = "todo_py.db"          # 想读 JS 版的数据就改成 "todo.db"
 
-# Windows 控制台默认是 GBK，不改成 UTF-8 的话中文会乱码
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
-
-
-# ------------------------------------------------------------
-# ① 数据层 —— 对应 db.js
-# ------------------------------------------------------------
 
 def connect():
     conn = sqlite3.connect(DB)
     conn.row_factory = sqlite3.Row        # 让查询结果能按列名取，类似 JS 的对象
     return conn
-
 
 def init_db():
     conn = connect()
@@ -59,7 +29,6 @@ def init_db():
     conn.commit()
     conn.close()
 
-
 def list_todos(all_todos):
     conn = connect()
     if all_todos:
@@ -67,7 +36,6 @@ def list_todos(all_todos):
             "SELECT id, title, done, created_at FROM todos ORDER BY done ASC, id DESC"
         ).fetchall()
     else:
-        # ← 这一句就是「打勾就消失」
         rows = conn.execute(
             "SELECT id, title, done, created_at FROM todos WHERE done = 0 ORDER BY id DESC"
         ).fetchall()
@@ -78,7 +46,6 @@ def list_todos(all_todos):
     conn.close()
 
     return {"todos": [dict(r) for r in rows], "doneCount": done_count}
-
 
 def create_todo(title):
     conn = connect()
@@ -94,7 +61,6 @@ def create_todo(title):
     conn.close()
     return dict(row)
 
-
 def set_done(todo_id, done):
     conn = connect()
     cur = conn.execute("UPDATE todos SET done = ? WHERE id = ?", (done, todo_id))
@@ -102,7 +68,6 @@ def set_done(todo_id, done):
     changed = cur.rowcount        # ← 对应 JS 里的 changes
     conn.close()
     return changed > 0
-
 
 def delete_todo(todo_id):
     conn = connect()
@@ -112,20 +77,13 @@ def delete_todo(todo_id):
     conn.close()
     return changed > 0
 
-
-# ------------------------------------------------------------
-# ② 接口层 —— 对应 server.js
-# ------------------------------------------------------------
-
 class Handler(BaseHTTPRequestHandler):
     server_version = "TodoPy/1.0"
 
-    # 把默认的日志（很啰嗦）换成和 JS 版一样清爽的一行
     def log_message(self, fmt, *args):
         status = args[1] if len(args) > 1 else ""
         print(f"  {self.command:6} {self.path:22} -> {status}")
 
-    # ---- 小工具 ----
     def _send(self, status, data):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -145,7 +103,6 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             raise ValueError("bad json")
 
-    # ---- 预检请求 ----
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -153,13 +110,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
 
-    # ---- 路由分派 ----
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
 
         if path in ("/", "/index.html"):
-            # 把网页发出去（复用 JS 版那个 index.html）
             try:
                 with open("index.html", "rb") as f:
                     html = f.read()
@@ -224,11 +179,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": f"没有 id={todo_id} 这条待办"})
         return self._send(200, {"ok": True, "deleted": todo_id})
 
-
-# ------------------------------------------------------------
-# ③ 启动
-# ------------------------------------------------------------
-
 def main():
     init_db()
     print(f"\n待办后端（Python 版）已启动")
@@ -236,7 +186,6 @@ def main():
     print(f"  数据库：   {DB}")
     print(f"  停止：     Ctrl + C\n")
     HTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
-
 
 if __name__ == "__main__":
     main()

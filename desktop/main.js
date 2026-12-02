@@ -1,25 +1,8 @@
-// ============================================================
-// main.js —— Electron 主进程：负责「开窗口」
-// ============================================================
-//
-// 网页是待在浏览器里的；Electron 把网页塞进一个「自己画的窗口」，
-// 于是它看起来就是个桌面程序：无边框、圆角、能浮在最上面。
-//
-// 这个文件只干三件事：
-//   1. 确保后端在跑（没跑就自己起一个，双击就全有了）
-//   2. 开一个无边框透明的小窗口，把 widget.html 装进去
-//   3. 处理「关闭」「置顶」这两个按钮
-
 const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('node:path');
 
 const BACKEND = 'http://localhost:3000';
 
-// ------------------------------------------------------------
-// 1. 后端：优先复用已经在跑的，没有就在这个进程里起一个
-// ------------------------------------------------------------
-
-// 反复试着连后端，连上就返回 true
 async function waitForBackend(timeoutMs) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -27,7 +10,6 @@ async function waitForBackend(timeoutMs) {
       const res = await fetch(`${BACKEND}/todos`, { signal: AbortSignal.timeout(400) });
       if (res.ok) return true;
     } catch {
-      // 还没起来，接着等
     }
     await new Promise((r) => setTimeout(r, 120));
   }
@@ -35,13 +17,11 @@ async function waitForBackend(timeoutMs) {
 }
 
 async function ensureBackend() {
-  // 先看看是不是已经有一个在跑（比如你另开了终端 node server.js）
   if (await waitForBackend(500)) {
     console.log('[小组件] 检测到后端已在运行，直接复用');
     return;
   }
 
-  // 没有就自己起：把 server.js require 进来，同一个进程里跑一个 HTTP 服务
   console.log('[小组件] 后端没在跑，正在启动内置后端…');
   require('../server.js');
 
@@ -52,13 +32,9 @@ async function ensureBackend() {
   }
 }
 
-// ------------------------------------------------------------
-// 2. 窗口
-// ------------------------------------------------------------
 let win = null;
 
 function createWindow() {
-  // 放在主屏右上角，留点边距
   const { width } = screen.getPrimaryDisplay().workAreaSize;
 
   win = new BrowserWindow({
@@ -82,21 +58,14 @@ function createWindow() {
 
   win.loadFile(path.join(__dirname, 'widget.html'));
 
-  // 页面准备好再显示
   win.once('ready-to-show', () => {
     win.show();
     win.setAlwaysOnTop(true, 'floating');
   });
 
-  // 想调试界面就打开这个
-  // win.webContents.openDevTools({ mode: 'detach' });
-
   win.on('closed', () => { win = null; });
 }
 
-// ------------------------------------------------------------
-// 3. 来自页面的两个消息
-// ------------------------------------------------------------
 ipcMain.handle('toggle-pin', () => {
   if (!win) return false;
   const next = !win.isAlwaysOnTop();
@@ -108,9 +77,6 @@ ipcMain.on('close-widget', () => {
   if (win) win.close();
 });
 
-// ------------------------------------------------------------
-// 启动
-// ------------------------------------------------------------
 app.whenReady().then(async () => {
   await ensureBackend();
   createWindow();
